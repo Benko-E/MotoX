@@ -12,8 +12,9 @@ import { SETTINGS, TABS } from './settings/list'
 import type { LineSetting } from './settings/types'
 import { SettingsStore } from './settings/store'
 import { buildMenu } from './ui/buildMenu'
+import { isTyping } from './ui/typing'
 import { layOut, squareCentre } from './track/layout'
-import { findJumpSpots, jumpRoom, placeJumps, straightSquares } from './track/jumpSpots'
+import { busySquares, findJumpSpots, jumpRoom, placeJumps, straightSquares } from './track/jumpSpots'
 import { Kickers } from './track/kickers'
 import { KickerView } from './track/kickerView'
 import { LapTimer, type LapEvent } from './track/lapTimer'
@@ -28,6 +29,8 @@ import { TerrainLines } from './debug/terrainLines'
 const LEAN_TIME = 0.15
 /** Seconds the bike takes to pitch to a new slope, or to the way it's flying. */
 const PITCH_TIME = 0.06
+/** Seconds a wheelie's tip about the rear axle takes to ease over to the middle of the bike, off a jump. */
+const LIFT_TIME = 0.15
 /** Seconds the camera's name stays on screen after C switches it. */
 const VIEW_NAME_SHOWN = 1.5
 /** Seconds the airtime stays on screen after landing. */
@@ -51,7 +54,7 @@ buildMenu(SETTINGS, TABS, store, storage)
 const renderer = new THREE.WebGLRenderer({ antialias: true })
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
 renderer.shadowMap.enabled = true
-renderer.shadowMap.type = THREE.PCFSoftShadowMap
+renderer.shadowMap.type = THREE.PCFShadowMap
 document.getElementById('app')!.appendChild(renderer.domElement)
 
 const scene = new THREE.Scene()
@@ -109,6 +112,10 @@ const terrainLines = new TerrainLines(scene, lineColor('terrain.poles'), lineCol
 const lapTimer = new LapTimer()
 const cones: THREE.Mesh[] = []
 let track: Track
+/** Draws the contour lines again, if they're shown: there are a lot of them, so not for nothing. */
+const drawContours = () => {
+  if (store.isOn('terrain.contours')) terrainLines.buildContours(terrain, store.get('contour.step'))
+}
 const layOutTrack = () => {
   const layout = layOut({
     seed: store.get('track.seed'),
@@ -127,6 +134,7 @@ const layOutTrack = () => {
     layout,
     { width: store.get('track.width'), wobble: store.get('track.wobble') / 100, rounding: store.get('track.rounding') / 100, relax: store.get('track.relax') },
     straightSquares(jumps),
+    busySquares(jumps),
   )
   terrain = new Terrain(
     { seed: store.get('terrain.seed'), height: store.get('terrain.height'), width: store.get('terrain.width'), detail: store.get('terrain.detail') / 100 },
@@ -135,7 +143,7 @@ const layOutTrack = () => {
   )
   terrainView.build(terrain)
   terrainLines.buildPoles(terrain, hillsAt)
-  terrainLines.buildContours(terrain, store.get('contour.step'))
+  drawContours()
   trackGrid.build(layout, track, hillsAt)
   trackView.build(track)
   kickers = Kickers.onJumps(layout, track, jumps, { height: store.get('jump.height'), angle: store.get('jump.angle') * DEG, width: store.get('track.width') })
@@ -184,10 +192,14 @@ for (let i = 0; i < 120; i++) {
 }
 layOutTrack()
 showTrack()
+/** A slider changed the track: it's laid out again once, at the next frame, however many changed. */
+let trackChanged = false
+const checkboxes = new Set(SETTINGS.filter((s) => s.kind === 'line').map((s) => s.id))
 store.onChange((id) => {
-  if (['track.grid', 'track.path', 'track.centre', 'track.info', 'jump.spots', 'split.lines', 'terrain.poles', 'terrain.contours'].includes(id)) showTrack()
-  else if (id === 'contour.step') terrainLines.buildContours(terrain, store.get('contour.step'))
-  else if (['track.', 'jump.', 'split.', 'terrain.'].some((tab) => id.startsWith(tab))) layOutTrack()
+  if (id === 'terrain.contours' || id === 'contour.step') drawContours()
+  // a checkbox only shows or hides something: the track (and your best lap) stay as they are
+  if (checkboxes.has(id)) showTrack()
+  else if (['track.', 'jump.', 'split.', 'terrain.'].some((tab) => id.startsWith(tab))) trackChanged = true
 })
 
 const bike = new BikeModel()
@@ -195,8 +207,8 @@ scene.add(bike.root)
 const ride = new Ride()
 /** Back to the start of the track, standing still. */
 const toStart = () => {
-  const start = track.start()
-  Object.assign(ride, { ...start, y: groundAt(start.x, start.z), vy: 0, speed: 0, airborne: false, crash: null, airYaw: 0 })
+  const { x, z, heading } = track.start()
+  ride.placeAt(x, z, groundAt(x, z), heading)
   lapTimer.reset()
 }
 toStart()
@@ -245,6 +257,8 @@ const restTilt = new THREE.Euler()
 let lean = 0
 /** How far the bike is drawn pitched nose up, radians: follows the ride's pitch, smoothed. */
 let pitch = 0
+/** How far a wheelie lifts the front, radians: how far it's tipped back about the rear axle. Off a jump it eases away. */
+let lift = 0
 
 const rig = new CameraRig(camera, store, renderer.domElement)
 const viewName = document.getElementById('view')!
@@ -262,7 +276,7 @@ const LET_GO: Input = { throttle: false, brake: false, left: false, right: false
 const input: Input = { ...LET_GO }
 const KEYS: Record<string, keyof Input> = { KeyW: 'throttle', KeyS: 'brake', KeyA: 'left', KeyD: 'right', Space: 'slide', ArrowDown: 'leanBack', ArrowUp: 'leanForward' }
 const setKey = (event: KeyboardEvent, down: boolean) => {
-  if (down && event.target instanceof HTMLInputElement) return // typing a number in the menu
+  if (down && (isTyping(event) || event.ctrlKey || event.metaKey)) return // a number in the menu, or a shortcut like Ctrl+C
   if (down && event.code === 'KeyC' && !event.repeat) switchView()
   const key = rig.flying ? undefined : KEYS[event.code] // flying free, the keys fly the camera
   if (rig.flying && KEYS[event.code]) event.preventDefault()
@@ -319,9 +333,15 @@ const fallOver = (crash: NonNullable<Ride['crash']>) => {
   fallen.setFromObject(bike.root)
   bike.root.position.y += Math.max(ride.y - fallen.min.y, 0)
 }
-const clock = new THREE.Clock()
-renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.1)
+/** When the last frame was drawn, milliseconds. */
+let lastFrame: number | undefined
+renderer.setAnimationLoop((now) => {
+  const dt = Math.min((now - (lastFrame ?? now)) / 1000, 0.1)
+  lastFrame = now
+  if (trackChanged) {
+    trackChanged = false
+    layOutTrack()
+  }
   const tune: Tuning = {
     topSpeed: store.get('bike.topSpeed'),
     zeroToHundred: store.get('bike.zeroToHundred'),
@@ -367,6 +387,8 @@ renderer.setAnimationLoop(() => {
     pitchTo = Math.atan2(front - rear, WHEELBASE)
     sit = (front + rear) / 2 - groundAt(ride.x, ride.z)
   }
+  // leaving the ground on a wheelie, the ride's pitch takes over its lift
+  if (ride.airborne && !wasAirborne) pitch += lift
   // the short way round, so landing a flip doesn't unwind it
   pitch += Math.atan2(Math.sin(pitchTo - pitch), Math.cos(pitchTo - pitch)) * (1 - Math.exp(-dt / PITCH_TIME))
   // Lean into turns, more the harder it's turning (sideways g): all the
@@ -380,11 +402,13 @@ renderer.setAnimationLoop(() => {
   // Turned, then leaned over about where the tyres touch the ground, then
   // pitched: along the slope, plus a wheelie's lift. So a wheelie banks over
   // whole, like tipping a unicycle, rather than twisting about its own length.
-  const lift = ride.wheelie * store.get('wheelie.angle') * DEG
-  bike.root.rotation.set(pitch + lift, -ride.bodyHeading, -lean, 'YZX')
+  if (ride.airborne) lift *= Math.exp(-dt / LIFT_TIME)
+  else lift = ride.wheelie * store.get('wheelie.angle') * DEG
+  const tipped = ride.airborne ? pitch : pitch + lift
+  bike.root.rotation.set(tipped, -ride.bodyHeading, -lean, 'YZX')
   // the wheelie pivots about the rear axle, so the rear tyre stays on the ground
   const axleLifted = axleLift.copy(REAR_AXLE).applyEuler(bike.root.rotation)
-  const axleDown = axleRest.copy(REAR_AXLE).applyEuler(restTilt.set(pitch, -ride.bodyHeading, -lean, 'YZX'))
+  const axleDown = axleRest.copy(REAR_AXLE).applyEuler(restTilt.set(tipped - lift, -ride.bodyHeading, -lean, 'YZX'))
   bike.root.position.set(ride.bodyX, ride.y + sit, ride.bodyZ).add(axleDown).sub(axleLifted)
   if (ride.crash) fallOver(ride.crash)
   effects.update(ride, input, dt)

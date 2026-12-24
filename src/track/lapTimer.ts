@@ -19,12 +19,12 @@ export type LapEvent =
 const MARGIN = 3
 
 /**
- * Times laps over the splits. Crossing the start line starts the clock.
- * The first split taken after it sets which way round you're riding: the
- * one after the start along the track, or the one before it (riding the
- * other way). After that the splits only count in that order, and crossing
- * the start line again once they're all taken finishes the lap and starts
- * the next. Crossing it again early (turned back, cut across) starts over.
+ * Times laps over the splits. Crossing the start line starts the clock, and
+ * the way you cross it sets which way round you're riding. The splits only
+ * count in that order, and crossing the start line again the same way once
+ * they're all taken finishes the lap and starts the next. Crossing it early
+ * or the other way (turned back, cut across) starts over. Times are taken
+ * at the line itself, not at the end of the frame that crossed it.
  */
 export class LapTimer {
   private gates: Gate[] = []
@@ -34,11 +34,11 @@ export class LapTimer {
   running = false
   /** The fastest lap so far on this track, seconds. */
   best = Infinity
-  /** +1 riding along the track, -1 against it, 0 not known yet. */
-  private way = 0
+  /** +1 riding along the track, -1 against it. */
+  private way = 1
   /** Splits taken this lap. */
   private taken = 0
-  /** The gate that counts next, once the way is known. */
+  /** The gate that counts next. */
   private next = 0
 
   /** Times laps over `splits` (samples of `track`, the start line first), forgetting the old track's best. */
@@ -56,7 +56,6 @@ export class LapTimer {
   reset(): void {
     this.running = false
     this.time = 0
-    this.way = 0
     this.taken = 0
     this.last = undefined
   }
@@ -67,49 +66,50 @@ export class LapTimer {
     const last = this.last
     this.last = { x, z }
     if (!last) return
-    const gate = this.gates.findIndex((g) => crossed(g, last.x, last.z, x, z))
-    if (gate < 0) return
     const count = this.gates.length
-    if (gate === 0) {
-      if (this.running && this.taken === count - 1) {
-        const time = this.time
+    for (let gate = 0; gate < count; gate++) {
+      const cross = crossed(this.gates[gate], last.x, last.z, x, z)
+      if (!cross) continue
+      // how long ago, within this frame, it was at the line
+      const since = (1 - cross.t) * dt
+      const time = this.time - since
+      if (gate === 0) {
+        const finished = this.running && this.taken === count - 1 && cross.way === this.way
+        this.startLap(cross.way, since)
+        if (!finished) return { kind: 'start' }
         const best = time < this.best
         if (best) this.best = time
-        this.startLap()
         return { kind: 'lap', time, best }
       }
-      this.way = 0
-      this.startLap()
-      return { kind: 'start' }
+      if (!this.running || gate !== this.next) return
+      this.taken++
+      this.next = (gate + this.way + count) % count
+      return { kind: 'split', split: this.taken, of: count - 1, time }
     }
-    if (!this.running) return
-    if (this.way === 0) {
-      // the first split after the start says which way round you're riding
-      if (gate === 1) this.way = 1
-      else if (gate === count - 1) this.way = -1
-      else return
-    } else if (gate !== this.next) return
-    this.taken++
-    this.next = (gate + this.way + count) % count
-    return { kind: 'split', split: this.taken, of: count - 1, time: this.time }
   }
 
-  private startLap(): void {
+  /** Starts the clock, riding `way` round, `since` seconds after crossing the line. */
+  private startLap(way: number, since: number): void {
     this.running = true
-    this.time = 0
+    this.time = since
     this.taken = 0
-    this.next = this.way > 0 ? 1 : this.gates.length - 1
+    this.way = way
+    this.next = way > 0 ? 1 : this.gates.length - 1
   }
 }
 
-/** Whether going from (ax, az) to (bx, bz) crosses `gate`'s line, either way. */
-function crossed(gate: Gate, ax: number, az: number, bx: number, bz: number): boolean {
+/**
+ * Whether going from (ax, az) to (bx, bz) crosses `gate`'s line: which way
+ * (+1 along the track, -1 against it) and how far along the step, 0 to 1.
+ */
+function crossed(gate: Gate, ax: number, az: number, bx: number, bz: number): { way: number; t: number } | null {
   const before = (ax - gate.x) * gate.tx + (az - gate.z) * gate.tz
   const after = (bx - gate.x) * gate.tx + (bz - gate.z) * gate.tz
-  if (before === after || Math.sign(before) === Math.sign(after)) return false
+  if (before < 0 === after < 0) return null
   // where it crosses, how far off the track's middle
   const t = before / (before - after)
   const x = ax + (bx - ax) * t
   const z = az + (bz - az) * t
-  return Math.abs(-(x - gate.x) * gate.tz + (z - gate.z) * gate.tx) <= gate.half
+  if (Math.abs(-(x - gate.x) * gate.tz + (z - gate.z) * gate.tx) > gate.half) return null
+  return { way: after > before ? 1 : -1, t }
 }

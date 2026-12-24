@@ -8,7 +8,7 @@ import { TyreTracks, type TrackSettings } from './tyreTracks'
 export interface ScrubSettings {
   /** Below this speed, full throttle spins the rear tyre up in the dirt, km/h. */
   wheelspinUntil: number
-  /** How hard the tyres scrub carving a turn at the grip limit, 0 to 1. */
+  /** How hard the tyres scrub carving a turn at full steering, 0 to 1. */
   carving: number
 }
 
@@ -29,9 +29,9 @@ const WHEELSPIN_SURFACE = 12
 
 /**
  * Where the tyres meet the dirt: the tracks they leave, and the clods they
- * throw up spinning up (throttle from low speed), skidding (braking) and
- * carving (turning at the grip limit) and powersliding. Only looks: it reads the ride and
- * never changes it.
+ * throw up spinning up (throttle from low speed), skidding (braking),
+ * carving (turning hard) and powersliding. Only looks: it reads the ride
+ * and never changes it.
  */
 export class GroundEffects {
   readonly tracks: TyreTracks
@@ -70,7 +70,7 @@ export class GroundEffects {
       const sign = i === 0 ? 1 : -1
       const x = ride.bodyX + forward.x * sign * (WHEELBASE / 2)
       const z = ride.bodyZ + forward.z * sign * (WHEELBASE / 2)
-      if (ride.airborne || (i === 0 && ride.wheelie > 0.3)) { // the front's up in a wheelie
+      if (ride.airborne || ride.crash || (i === 0 && ride.wheelie > 0.3)) { // lying down, or the front's up in a wheelie
         this.tracks.touch(i, null, this.normal, 0)
         continue
       }

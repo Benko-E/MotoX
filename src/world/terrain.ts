@@ -45,36 +45,12 @@ export class Terrain {
   /** The ground's height at each point of the grid, row by row (z), metres. */
   readonly heights: Float32Array
   /** The tops of the big swells (the first noise layer, the one Width sets the size of), before the track's laid in. */
-  readonly peaks: { x: number; z: number }[] = []
+  readonly peaks: readonly { x: number; z: number }[]
 
   constructor(noise: NoiseShape, track: Track, carve: CarveShape) {
-    const n = this.samples
-    const { land, swell } = makeLand(noise)
-    this.heights = new Float32Array(n * n)
-    const swells = new Float32Array(n * n)
-    for (let iz = 0; iz < n; iz++) {
-      for (let ix = 0; ix < n; ix++) {
-        this.heights[iz * n + ix] = land(coord(ix), coord(iz))
-        swells[iz * n + ix] = swell(coord(ix), coord(iz))
-      }
-    }
-    // a top: higher than all eight grid points round it, and above the middle height
-    for (let iz = 1; iz < n - 1; iz++) {
-      for (let ix = 1; ix < n - 1; ix++) {
-        const h = swells[iz * n + ix]
-        if (h <= 0) continue
-        let top = true
-        for (let dz = -1; dz <= 1 && top; dz++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            if ((dx || dz) && swells[(iz + dz) * n + ix + dx] >= h) {
-              top = false
-              break
-            }
-          }
-        }
-        if (top) this.peaks.push({ x: coord(ix), z: coord(iz) })
-      }
-    }
+    const { land, heights, peaks } = hillsFor(noise, this.samples)
+    this.heights = heights.slice()
+    this.peaks = peaks
     this.carve(track, carve, land)
   }
 
@@ -184,6 +160,51 @@ export class Terrain {
       this.heights[i] += (level - this.heights[i]) * weight
     }
   }
+}
+
+/** The hills before the track's laid in: how high they are anywhere, over the whole grid, and the big swells' tops. */
+interface Hills {
+  land: (x: number, z: number) => number
+  heights: Float32Array
+  peaks: { x: number; z: number }[]
+}
+
+/** The last hills made, and the shape they were made from. */
+let lastHills: { shape: string; hills: Hills } | undefined
+
+/** The hills `noise` makes on a grid of `n` by `n` points: the last ones again if it hasn't changed, as they take a while to work out. */
+function hillsFor(noise: NoiseShape, n: number): Hills {
+  const shape = JSON.stringify(noise)
+  if (lastHills?.shape === shape) return lastHills.hills
+  const { land, swell } = makeLand(noise)
+  const heights = new Float32Array(n * n)
+  const swells = new Float32Array(n * n)
+  for (let iz = 0; iz < n; iz++) {
+    for (let ix = 0; ix < n; ix++) {
+      heights[iz * n + ix] = land(coord(ix), coord(iz))
+      swells[iz * n + ix] = swell(coord(ix), coord(iz))
+    }
+  }
+  // a top: higher than all eight grid points round it, and above the middle height
+  const peaks: Hills['peaks'] = []
+  for (let iz = 1; iz < n - 1; iz++) {
+    for (let ix = 1; ix < n - 1; ix++) {
+      const h = swells[iz * n + ix]
+      if (h <= 0) continue
+      let top = true
+      for (let dz = -1; dz <= 1 && top; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if ((dx || dz) && swells[(iz + dz) * n + ix + dx] >= h) {
+            top = false
+            break
+          }
+        }
+      }
+      if (top) peaks.push({ x: coord(ix), z: coord(iz) })
+    }
+  }
+  lastHills = { shape, hills: { land, heights, peaks } }
+  return lastHills.hills
 }
 
 /** The grid point `i`'s place along x (or z), metres. */

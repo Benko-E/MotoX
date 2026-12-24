@@ -20,6 +20,8 @@ const EDGE = 0.5
 export class TrackView {
   private readonly canvas = document.createElement('canvas')
   private readonly mask: THREE.CanvasTexture
+  /** The track that's painted on now. */
+  private painted: Track | undefined
 
   /** Paints the track onto `ground` (the terrain's material, a MeshStandardMaterial with a map). */
   constructor(ground: THREE.MeshStandardMaterial, anisotropy: number) {
@@ -60,8 +62,11 @@ export class TrackView {
     }
   }
 
-  /** Paints `track` on, in place of the last one. */
+  /** Paints `track` on, in place of the last one. The picture is big, so if the track runs just the same (only the hills changed, say) it's left as it is. */
   build(track: Track): void {
+    const last = this.painted
+    this.painted = track
+    if (last && sameLine(last, track)) return
     const paint = this.canvas.getContext('2d')!
     const scale = MASK_SIZE / (TERRAIN_HALF * 2)
     const px = (x: number) => (x + TERRAIN_HALF) * scale
@@ -78,6 +83,11 @@ export class TrackView {
     paint.filter = 'none'
     this.mask.needsUpdate = true
   }
+}
+
+/** Whether two tracks run along exactly the same line, equally wide. */
+function sameLine(a: Track, b: Track): boolean {
+  return a.shape.width === b.shape.width && a.samples.length === b.samples.length && a.samples.every((s, i) => s.x === b.samples[i].x && s.z === b.samples[i].z)
 }
 
 /** A tile of packed dirt: darker and smoother than the loose dirt around it, with streaks along the way you ride if `streaks`. */

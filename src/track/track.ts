@@ -57,6 +57,8 @@ export class Track {
     readonly shape: TrackShape,
     /** Runs of the loop's squares (their places on it, in riding order, in a line) the track must run dead straight through. */
     straights: readonly number[][] = [],
+    /** Squares of the loop the start line must stay off: the jumps' run-ups, faces and flights. */
+    private readonly busy: readonly number[] = [],
   ) {
     const straight = new Set(straights.flat())
     const random = seeded(layout.shape.seed * 7919 + 1)
@@ -225,20 +227,38 @@ export class Track {
     return { x: s.x, z: s.z, heading: Math.atan2(s.tx, -s.tz) }
   }
 
-  /** The start line's sample: a little way into the longest straight. */
+  /** The start line's sample: a little way into the longest straight with no jump on it. */
   startAt(): number {
     const radii = this.radii()
     const n = radii.length
-    // the longest run of straight-ish samples, going round past the end if it has to
+    const onJump = this.onBusy()
+    // the longest run of straight-ish samples clear of jumps, going round past the end if it has to
     let best = { from: 0, long: 0 }
     let from = -1
     for (let i = 0; i < n * 2; i++) {
-      if (radii[i % n] > STRAIGHT) {
+      if (radii[i % n] > STRAIGHT && !onJump[i % n]) {
         if (from < 0) from = i
         if (i - from + 1 > best.long && i - from < n) best = { from, long: i - from + 1 }
       } else from = -1
     }
     return (best.from + Math.min(Math.round(START_IN / SPACING), best.long >> 1)) % n
+  }
+
+  /** Whether each sample is on one of the `busy` squares: the loop's square nearest to it is one. */
+  private onBusy(): boolean[] {
+    const busy = new Set(this.busy)
+    const middles = this.layout.squares.map((s) => squareCentre(this.layout, s))
+    return this.samples.map((s) => {
+      let nearest = 0
+      let nearestD = Infinity
+      middles.forEach((m, i) => {
+        const d = (m.x - s.x) ** 2 + (m.z - s.z) ** 2
+        if (d >= nearestD) return
+        nearest = i
+        nearestD = d
+      })
+      return busy.has(nearest)
+    })
   }
 
   /** How far (x, z) is from the track's middle, metres. */

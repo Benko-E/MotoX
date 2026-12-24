@@ -12,7 +12,6 @@ export function clampToScreen(
   x: number,
   y: number,
   w: number,
-  _h: number,
   screenW: number,
   screenH: number,
 ): { x: number; y: number } {
@@ -27,7 +26,6 @@ export class MenuWindow implements Piece {
   readonly el = document.createElement('div')
   readonly body = document.createElement('div')
   private readonly buttons = document.createElement('div')
-  private readonly listeners: ((open: boolean) => void)[] = []
   private x = 16
   private y = 16
 
@@ -77,22 +75,16 @@ export class MenuWindow implements Piece {
     if (this.isOpen) return
     this.el.hidden = false
     this.moveTo(this.x, this.y, false) // its size is only known once shown
-    for (const fn of this.listeners) fn(true)
   }
 
   close(): void {
     if (!this.isOpen) return
     this.el.hidden = true
-    for (const fn of this.listeners) fn(false)
   }
 
   toggle(): void {
     if (this.isOpen) this.close()
     else this.open()
-  }
-
-  onOpenChange(fn: (open: boolean) => void): void {
-    this.listeners.push(fn)
   }
 
   /** Places the window's top-left corner, kept on screen. */
@@ -101,7 +93,6 @@ export class MenuWindow implements Piece {
       x,
       y,
       this.el.offsetWidth || DEFAULT_WIDTH,
-      this.el.offsetHeight,
       window.innerWidth,
       window.innerHeight,
     )

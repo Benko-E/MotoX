@@ -9,7 +9,6 @@ export class Tabs implements Piece {
   readonly el = document.createElement('div')
   private readonly pages = new Map<string, Page>()
   private readonly buttons = new Map<string, HTMLButtonElement>()
-  private current = ''
 
   constructor(
     names: readonly string[],
@@ -44,10 +43,6 @@ export class Tabs implements Piece {
     else if (names.length > 0) this.select(names[0])
   }
 
-  get selected(): string {
-    return this.current
-  }
-
   page(name: string): Page {
     const page = this.pages.get(name)
     if (!page) throw new Error(`No tab "${name}"`)
@@ -56,7 +51,6 @@ export class Tabs implements Piece {
 
   select(name: string): void {
     this.page(name)
-    this.current = name
     for (const [n, page] of this.pages) page.el.hidden = n !== name
     for (const [n, button] of this.buttons) button.classList.toggle('selected', n === name)
     try {

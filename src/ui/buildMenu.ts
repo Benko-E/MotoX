@@ -34,7 +34,15 @@ export function buildMenu(settings: Setting[], tabs: readonly string[], store: S
     clearTimeout(restoreLabel) // a quick second click keeps its own label up
     restoreLabel = setTimeout(() => (copyButton.textContent = 'Copy changes'), 1500)
   })
-  menu.addTitleButton('Reset all', () => store.resetAll())
+  // Resets everything, on a second click: one stray click mustn't lose a whole setup.
+  let forget: ReturnType<typeof setTimeout> | undefined
+  const resetButton = menu.addTitleButton('Reset all', () => {
+    clearTimeout(forget)
+    const sure = resetButton.textContent === 'Sure?'
+    resetButton.textContent = sure ? 'Reset all' : 'Sure?'
+    if (sure) store.resetAll()
+    else forget = setTimeout(() => (resetButton.textContent = 'Reset all'), 2500)
+  })
 
   // a tab per name, and inside each a smaller tab per section, in list order
   const tabSet = new Tabs(tabs, { storage, key: 'motox3.menu.tab' })

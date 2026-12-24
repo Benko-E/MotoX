@@ -40,15 +40,13 @@ export class DirtSpray {
   readonly mesh: THREE.InstancedMesh
   /** Clods in the air or lying on the ground right now. */
   readonly clods: Clod[] = []
-  /** Clods thrown so far. */
-  thrown = 0
   private owed = 0
   private readonly matrix = new THREE.Matrix4()
   private readonly rotation = new THREE.Quaternion()
   private readonly scale = new THREE.Vector3()
 
   constructor(
-    /** Read live, so the tuning panel applies at once. */
+    /** Read live, so the debug menu applies at once. */
     readonly settings: DirtSettings,
     /** The ground height under a point, metres. */
     private readonly groundAt: (x: number, z: number) => number,
@@ -92,7 +90,6 @@ export class DirtSpray {
         landed: false,
         spin: new THREE.Euler(r() * 6, r() * 6, r() * 6),
       })
-      this.thrown++
     }
   }
 

@@ -42,9 +42,17 @@ export class TerrainView {
     scene.add(beyond)
   }
 
-  /** Builds the mesh from `terrain`'s heights, in place of the last one. */
+  /** Builds the mesh from `terrain`'s heights, or moves it to them if it's built: the grid itself never changes. */
   build(terrain: Terrain): void {
     const n = terrain.samples
+    const built = this.mesh.geometry.getAttribute('position')
+    if (built) {
+      for (let i = 0; i < n * n; i++) built.setY(i, terrain.heights[i])
+      built.needsUpdate = true
+      this.mesh.geometry.computeVertexNormals()
+      this.mesh.geometry.computeBoundingSphere()
+      return
+    }
     const positions = new Float32Array(n * n * 3)
     const uvs = new Float32Array(n * n * 2)
     for (let iz = 0; iz < n; iz++) {

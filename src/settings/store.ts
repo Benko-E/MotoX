@@ -35,7 +35,7 @@ export class SettingsStore {
 
   set(id: string, value: number): void {
     const s = this.slider(id)
-    if (!Number.isFinite(value)) return
+    if (!Number.isFinite(value) || clamp(s, value) === this.values.get(id)) return
     this.values.set(id, clamp(s, value))
     this.changed(id)
   }
@@ -48,15 +48,15 @@ export class SettingsStore {
 
   setOn(id: string, on: boolean): void {
     this.line(id)
+    if (on === this.lines.get(id)) return
     this.lines.set(id, on)
     this.changed(id)
   }
 
   reset(id: string): void {
     const s = this.setting(id)
-    if (s.kind === 'slider') this.values.set(id, s.default)
-    else this.lines.set(id, s.default)
-    this.changed(id)
+    if (s.kind === 'slider') this.set(id, s.default)
+    else this.setOn(id, s.default)
   }
 
   resetAll(): void {

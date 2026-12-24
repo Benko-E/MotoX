@@ -116,6 +116,11 @@ function placeFrom(spots: JumpSpot[], amount: number, need: number, loop: number
   return jumps
 }
 
+/** Every square under `jumps` but their roll-outs: the run-ups, faces and flights, where no start line belongs. */
+export function busySquares(jumps: Jump[]): number[] {
+  return jumps.flatMap(({ at }) => at.slice(0, -1))
+}
+
 /** The runs of squares the track must run dead straight through under `jumps`: each one's run-up and face, and its roll-out. */
 export function straightSquares(jumps: Jump[]): number[][] {
   return jumps.flatMap(({ at }) => [[at[0], at[1]], [at[at.length - 1]]])

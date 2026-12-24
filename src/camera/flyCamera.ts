@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { isTyping } from '../ui/typing'
 
 /** How the free-roam camera flies, read live so the debug menu applies at once. */
 export interface FlySettings {
@@ -33,7 +34,7 @@ export class FlyCamera {
     lookSurface: HTMLElement,
   ) {
     addEventListener('keydown', (e) => {
-      if (!(e.target instanceof HTMLInputElement)) this.keys.add(e.code)
+      if (!isTyping(e)) this.keys.add(e.code)
     })
     addEventListener('keyup', (e) => this.keys.delete(e.code))
     addEventListener('blur', () => {

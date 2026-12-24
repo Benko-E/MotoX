@@ -225,7 +225,7 @@ export const SETTINGS: Setting[] = [
   {
     kind: 'slider', id: 'rider.shiftFull', name: 'Full shift at', tab: 'Rider', section: 'Weight shift',
     min: 1, max: 30, step: 0.5, default: 10, unit: 'm/s²',
-    note: 'Speeding up or slowing down this hard shifts his weight all the way. 10 is about 1 g; your bike pulls about 15 off the line, brakes about 18.',
+    note: 'Speeding up or slowing down this hard shifts his weight all the way. 10 is about 1 g; your bike pulls about 12 off the line, brakes about 18.',
   },
   {
     kind: 'slider', id: 'rider.leanBack', name: 'Lean back', tab: 'Rider', section: 'Weight shift',
@@ -356,7 +356,7 @@ export const SETTINGS: Setting[] = [
   {
     kind: 'slider', id: 'effects.carving', name: 'Carving', tab: 'Effects', section: 'Dirt',
     min: 0, max: 1, step: 0.05, default: 0.5, unit: '',
-    note: 'How hard the tyres scrub turning at the grip limit, flinging dirt to the outside of the turn. 0 is none.',
+    note: 'How hard the tyres scrub turning at full steering, flinging dirt to the outside of the turn. 0 is none.',
   },
   {
     kind: 'slider', id: 'effects.dirtAmount', name: 'Amount', tab: 'Effects', section: 'Dirt',
@@ -524,7 +524,7 @@ export const SETTINGS: Setting[] = [
   },
   {
     kind: 'slider', id: 'split.count', name: 'Splits', tab: 'Track', section: 'Splits',
-    min: 1, max: 20, step: 1, default: 4, unit: 'stretches',
+    min: 2, max: 20, step: 1, default: 4, unit: 'stretches',
     note: 'How many stretches the lap is cut into, about the same length each, from the start line round to it again. The lines between them are checkpoints, for timing a lap.',
   },
   {

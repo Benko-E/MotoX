@@ -5,7 +5,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
 import type { Track } from '../track/track'
 
 const LINE_WIDTH = 5
-/** How far above the ground they're drawn: over the track's strip and the jump marks. */
+/** How far above the ground they're drawn: so they don't flicker into the dirt. */
 const ABOVE = 0.06
 /** The start line, the first split. */
 const START_COLOR = 0x2ee66b

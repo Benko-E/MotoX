@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import type { Kickers } from './kickers'
 import { packedDirt, TILE } from './trackView'
 
-/** How far above the ground they're drawn, so their bottom edges don't flicker into the track's strip. */
+/** How far above the ground they're drawn, so their bottom edges don't flicker into it. */
 const LIFT = 0.01
 /** Metres between the grid's points along a kicker. */
 const STEP = 0.5

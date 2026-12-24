@@ -61,7 +61,7 @@ export class TyreTracks {
   private laid = false
 
   constructor(
-    /** Read live, so the tuning panel applies at once. */
+    /** Read live, so the debug menu applies at once. */
     readonly settings: TrackSettings,
     wheels = 2,
   ) {
@@ -167,11 +167,6 @@ export class TyreTracks {
     geometry.getAttribute('color').needsUpdate = true
     if (this.laid) geometry.getAttribute('position').needsUpdate = true
     this.laid = false
-  }
-
-  /** The pieces of track tyre `wheel` has laid, oldest first. */
-  pieces(wheel: number): readonly TrackPiece[] {
-    return this.trails[wheel].pieces
   }
 
   /** How see-through a piece is drawn right now, 0 (gone) to 1. */
