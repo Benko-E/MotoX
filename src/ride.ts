@@ -121,8 +121,11 @@ const IMPACT_FEEL = 0.3
 
 /** An angle brought round to between -half a turn and half a turn, radians. */
 const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle))
-/** How fast the bike slides to a stop on its side, m/s². */
+/** How fast the bike slides to a stop on its side, at least, m/s². */
 const CRASH_SLIDE = 9
+
+/** Not steering or turning. */
+const STRAIGHT_ON = { steer: 0, steering: 0, bars: 0, wheelAngle: 0, turnRate: 0, turnRadius: Infinity, limit: null }
 
 /** The height of the ground at a point, metres. */
 export type Ground = (x: number, z: number) => number
@@ -200,6 +203,19 @@ export class Ride {
     return this.z - (Math.cos(this.heading) - Math.cos(this.heading + this.slideYaw)) * (WHEELBASE / 2)
   }
 
+  /**
+   * Puts it at (x, z) on the ground at height `y`, pointing `heading`, standing
+   * still and upright, whatever it was in the middle of. The heading is
+   * counted on from the turns it's made so far, so whatever follows the
+   * bike's heading (the camera) swings round the short way.
+   */
+  placeAt(x: number, z: number, y: number, heading: number): void {
+    const turns = Math.round((this.heading - heading) / (2 * Math.PI))
+    Object.assign(this, { x, z, y, heading: heading + turns * 2 * Math.PI, vy: 0, speed: 0, slowing: 0, impact: 0, pitch: 0, crash: null })
+    Object.assign(this, { airborne: false, airtime: 0, airSpeed: 0, airYaw: 0, airSpin: 0, airSteer: 0, spinKey: 0 })
+    Object.assign(this, { sliding: 0, slideYaw: 0, wheelie: 0, riderLean: 0, ...STRAIGHT_ON })
+  }
+
   step(input: Input, tune: Tuning, dt: number, radius: number, ground: Ground): void {
     if (this.crash) {
       this.down(tune, dt, ground)
@@ -250,6 +266,9 @@ export class Ride {
     // S wins over W: braking, or backing up from a stop
     if (input.brake && this.speed > 0) {
       this.speed = Math.max(this.speed - (hundred / tune.brakeToStop) * dt, 0)
+    } else if (input.brake && this.speed < -tune.reverseSpeed * KMH) {
+      // rolling backwards faster than that (down a hill), it brakes back down to it
+      this.speed = Math.min(this.speed + (hundred / tune.brakeToStop) * dt, -tune.reverseSpeed * KMH)
     } else if (input.brake) {
       this.speed = Math.max(this.speed - (hundred / tune.zeroToHundred) * dt, -tune.reverseSpeed * KMH)
     } else if (input.throttle) {
@@ -306,8 +325,13 @@ export class Ride {
     const vy = this.vy - G * dt
     const free = this.y + vy * dt
     if (free <= height) {
+      // It rises as fast as the ground does, but never faster than its own
+      // speed takes it up a slope that steep: a short steep step (a kicker's
+      // side) mustn't throw it up faster than it was riding.
       // (no time passed, the first frame, say: nothing to rise at)
-      this.vy = dt > 0 ? (height - this.y) / dt : 0
+      const rise = height - this.y
+      const climb = rise > 0 ? (Math.abs(this.speed) * rise) / Math.hypot(rise, across * dt) : Infinity
+      this.vy = dt > 0 ? Math.min(rise / dt, climb) : 0
       this.y = height
     } else if (free - height <= tune.travel) {
       this.vy = vy
@@ -341,7 +365,7 @@ export class Ride {
     this.pitch += ((input.leanBack ? 1 : 0) - (input.leanForward ? 1 : 0)) * tune.tiltRate * DEG * dt
     this.spinAround(input, tune, dt)
     this.airYaw += this.airTurnRate * dt
-    Object.assign(this, { steer: 0, steering: 0, bars: 0, wheelAngle: 0, turnRate: 0, turnRadius: Infinity, limit: null, slowing: 0 })
+    Object.assign(this, { ...STRAIGHT_ON, slowing: 0 })
 
     const height = ground(this.x, this.z)
     if (this.y <= height) {
@@ -363,6 +387,7 @@ export class Ride {
    * Touching down: crashes if it's too far sideways to the way it's flying
    * (fast enough for that to matter), or too far nose-down or tail-down to
    * the ground it lands on. Otherwise it rides on the way it's pointing.
+   * Crashed, it slides on the way it was flying, whichever way it points.
    */
   private land(tune: Tuning, groundAngle: number): void {
     // a whole turn round, either way, is as good as none
@@ -373,10 +398,13 @@ export class Ride {
     if (Math.abs(off) > tune.sideLimit * DEG && Math.abs(this.speed) >= tune.sideMinSpeed * KMH) way = off > 0 ? 'left' : 'right'
     else if (tilt < -tune.noseTailLimit * DEG) way = 'front'
     else if (tilt > tune.noseTailLimit * DEG) way = 'back'
-    // landed it: it carries on the way it points
-    this.heading += this.airYaw
+    if (way) {
+      Object.assign(this, { crash: { way, time: 0 }, airYaw: off, sliding: 0, slideYaw: 0, wheelie: 0 })
+      return
+    }
+    // landed it: it carries on the way it points (whole turns round left out, so the camera doesn't follow them)
+    this.heading += wrap(this.airYaw)
     this.airYaw = 0
-    if (way) Object.assign(this, { crash: { way, time: 0 }, sliding: 0, slideYaw: 0, wheelie: 0 })
   }
 
   /**
@@ -400,16 +428,22 @@ export class Ride {
     return this.airSpin + this.airSteer
   }
 
-  /** A step lying down after a crash: it slides to a stop, then gets back up, right there, facing the way it points. */
+  /**
+   * A step lying down after a crash: it slides to a stop, then gets back up,
+   * right there, facing the way it points. Too fast to stop on its own before
+   * it's time to get up, it slows down harder, so it never stops dead.
+   */
   private down(tune: Tuning, dt: number, ground: Ground): void {
     const crash = this.crash!
+    const left = Math.max(tune.getUp - crash.time, 1e-6)
     crash.time += dt
-    this.speed = Math.sign(this.speed) * Math.max(Math.abs(this.speed) - CRASH_SLIDE * dt, 0)
+    const slow = Math.max(CRASH_SLIDE, Math.abs(this.speed) / left)
+    this.speed = Math.sign(this.speed) * Math.max(Math.abs(this.speed) - slow * dt, 0)
     this.x += Math.sin(this.heading) * this.speed * dt
     this.z -= Math.cos(this.heading) * this.speed * dt
     this.y = ground(this.x, this.z)
-    Object.assign(this, { vy: 0, steer: 0, steering: 0, bars: 0, wheelAngle: 0, turnRate: 0, turnRadius: Infinity, limit: null, slowing: 0, riderLean: 0 })
-    if (crash.time >= tune.getUp) Object.assign(this, { crash: null, speed: 0, pitch: 0 })
+    Object.assign(this, { ...STRAIGHT_ON, vy: 0, slowing: 0, riderLean: 0 })
+    if (crash.time >= tune.getUp) Object.assign(this, { crash: null, speed: 0, pitch: 0, heading: this.heading + this.airYaw, airYaw: 0 })
   }
 }
 
